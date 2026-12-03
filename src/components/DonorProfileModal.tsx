@@ -1004,7 +1004,7 @@ export const DonorProfileModal: React.FC<DonorProfileModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h4 className="font-headline font-bold text-sm text-[#131b2e] flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[#904d00] text-base">leaderboard</span>
-                    <span>Punjab Regional Donor Leaderboard (GT Road Corridor)</span>
+                    <span>Global Civic Donor Leaderboard (Sector #1 Grid)</span>
                   </h4>
                   <span className="text-[10px] text-[#006948] font-bold uppercase">
                     Your Rank: #3 (Top 1%)

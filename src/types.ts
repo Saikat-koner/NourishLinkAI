@@ -4,6 +4,7 @@ export type AdminSubTab =
   | 'live-hub'
   | 'cvrptw'
   | 'census'
+  | 'arrhenius'
   | 'impact';
 
 export type DonorReceiverSubTab =
@@ -52,6 +53,27 @@ export interface CensusNode {
   lng: number;
   locationMethod?: 'gps' | 'map';
   timestamp?: string;
+}
+
+export interface CommunityCensusReport {
+  id: string;
+  facilityName: string;
+  category: 'Shelter' | 'Railway Camp' | 'Brick Kiln' | 'Slum Cluster' | 'Hospital Ward' | 'Orphanage';
+  headcount: number;
+  children: number;
+  elderly: number;
+  urgency: string;
+  foodPreference: string;
+  reporterName: string;
+  reporterPhone: string;
+  locationAddress: string;
+  lat: number;
+  lng: number;
+  locationMethod: 'gps' | 'map' | 'preset';
+  notes?: string;
+  submittedAt: string;
+  status: 'pending' | 'verified_entered' | 'declined';
+  adminVerificationNotes?: string;
 }
 
 export interface ScoutSMS {

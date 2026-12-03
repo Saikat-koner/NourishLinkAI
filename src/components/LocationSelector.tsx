@@ -14,16 +14,20 @@ interface LocationSelectorProps {
 }
 
 const PRESETS = [
-  { name: 'Jalandhar Cantt', lat: 31.3260, lng: 75.5762, addr: 'GT Road, Jalandhar Bypass, Punjab' },
-  { name: 'Phagwara Hub', lat: 31.2240, lng: 75.7709, addr: 'NH-44 Phagwara Central Corridor, Punjab' },
-  { name: 'Ludhiana Metro', lat: 30.9010, lng: 75.8573, addr: 'GT Road Industrial Area, Ludhiana, Punjab' },
-  { name: 'Amritsar Belt', lat: 31.6340, lng: 74.8723, addr: 'Grand Trunk Road, Amritsar, Punjab' },
+  { name: 'New York (Metro)', lat: 40.7128, lng: -74.0060, addr: 'Manhattan Rescue Corridor, NY, USA' },
+  { name: 'London (Central)', lat: 51.5074, lng: -0.1278, addr: 'Greater London Distribution Grid, UK' },
+  { name: 'Delhi NCR Hub', lat: 28.6139, lng: 77.2090, addr: 'Delhi-NCR Ring Road Corridor, India' },
+  { name: 'Tokyo (Shinjuku)', lat: 35.6895, lng: 139.6917, addr: 'Tokyo Metropolitan Logistics Center, Japan' },
+  { name: 'Nairobi (Central)', lat: -1.2921, lng: 36.8219, addr: 'Nairobi Urban Food Bank Corridor, Kenya' },
+  { name: 'Paris (Île-de-France)', lat: 48.8566, lng: 2.3522, addr: 'Paris Boulevard Distribution Hub, France' },
+  { name: 'São Paulo (Centro)', lat: -23.5505, lng: -46.6333, addr: 'São Paulo Metropolitan Network, Brazil' },
+  { name: 'Sydney (Harbour)', lat: -33.8688, lng: 151.2093, addr: 'Sydney Central Food Rescue, Australia' },
 ];
 
 export const LocationSelector: React.FC<LocationSelectorProps> = ({
-  initialLat = 31.3260,
-  initialLng = 75.5762,
-  initialAddress = 'GT Road, Jalandhar Bypass, Punjab',
+  initialLat = 28.6139,
+  initialLng = 77.2090,
+  initialAddress = 'Global Food Rescue Grid Metropolitan Hub',
   onLocationChange,
 }) => {
   const [method, setMethod] = useState<'gps' | 'map'>('map');
@@ -32,7 +36,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
   const [address, setAddress] = useState(initialAddress);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
-  const [mapLayer, setMapLayer] = useState<'isro' | 'satellite' | 'street'>('isro');
+  const [mapLayer, setMapLayer] = useState<'isro' | 'satellite' | 'street'>('street');
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [isFlyingToGps, setIsFlyingToGps] = useState<boolean>(false);
 
@@ -43,16 +47,16 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
 
   // Approximate address formatter based on coordinates
   const formatLocationAddress = (latitude: number, longitude: number) => {
-    if (latitude >= 31.28 && latitude <= 31.38 && longitude >= 75.50 && longitude <= 75.65) {
-      return `Jalandhar Metro Cluster (Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)})`;
+    // Check known preset bounds
+    const matchedPreset = PRESETS.find(
+      (p) => Math.abs(p.lat - latitude) < 0.25 && Math.abs(p.lng - longitude) < 0.25
+    );
+    if (matchedPreset) {
+      return `${matchedPreset.addr} (Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)})`;
     }
-    if (latitude >= 31.18 && latitude <= 31.26 && longitude >= 75.72 && longitude <= 75.82) {
-      return `Phagwara Highway Hub (Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)})`;
-    }
-    if (latitude >= 30.85 && latitude <= 30.98 && longitude >= 75.80 && longitude <= 75.92) {
-      return `Ludhiana Central Distribution Zone (Lat ${latitude.toFixed(4)}, Lon ${longitude.toFixed(4)})`;
-    }
-    return `Punjab Region Coordinates (Lat ${latitude.toFixed(4)}° N, Lon ${longitude.toFixed(4)}° E)`;
+    const latDir = latitude >= 0 ? '° N' : '° S';
+    const lngDir = longitude >= 0 ? '° E' : '° W';
+    return `Global Coordinates (Lat ${Math.abs(latitude).toFixed(4)}${latDir}, Lon ${Math.abs(longitude).toFixed(4)}${lngDir})`;
   };
 
   // Handle GPS detection

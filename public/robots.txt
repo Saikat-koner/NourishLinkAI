@@ -1,0 +1,14 @@
+# NourishLink AI Hyperlocal Food Rescue & Dignity Logistics Robots Configuration
+User-agent: *
+Allow: /
+Allow: /#home
+Allow: /#donor
+Allow: /#receive
+Allow: /#aid
+Allow: /#rewards
+Allow: /#leaderboard
+Allow: /#impact
+Disallow: /api/private/
+Disallow: /admin/credentials/
+
+Sitemap: https://ais-pre-thbqkkgw6eobkskx6ghsm4-141169007848.asia-east1.run.app/sitemap.xml

@@ -189,18 +189,18 @@ export const LiveOperationsHub: React.FC<LiveOperationsHubProps> = ({
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-full bg-[#85f8c4] text-[#002114] text-xs uppercase font-bold tracking-wider flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-[#006948] animate-ping"></span>
-                Telemetry Stream Synced
+                Global Telemetry Synced
               </span>
               <span className="px-2 py-0.5 rounded-full bg-[#e2e7ff] text-[#3d4a42] text-xs font-mono font-semibold">
-                GT-ROAD CORRIDOR V3.8
+                GLOBAL-GRID · LIVE DISPATCH
               </span>
             </div>
             <h1 className="font-headline font-extrabold text-3xl lg:text-5xl text-[#006948] tracking-tight">
-              Punjab GT Road Corridor
+              Global Operations Command
             </h1>
             <p className="text-sm lg:text-base text-[#3d4a42] max-w-3xl leading-relaxed">
-              High-velocity food rescue command linking Jalandhar, Phagwara, and Ludhiana. Autonomous
-              CVRPTW cold-chain monitoring with real-time HACCP safety validation.
+              Worldwide high-velocity food rescue command integrating urban shelter networks, community census reports,
+              and autonomous CVRPTW cold-chain fleets with real-time HACCP safety validation.
             </p>
           </div>
 
@@ -215,15 +215,23 @@ export const LiveOperationsHub: React.FC<LiveOperationsHubProps> = ({
                 </div>
               </div>
             </div>
-            <div className="bg-white p-2.5 rounded-xl shadow-sm border border-[#bccac0]/30 flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-[#006948] text-xl">thermostat</span>
+            <button
+              onClick={() => onNavigateToTab('arrhenius')}
+              type="button"
+              className="bg-white hover:bg-[#FAF6EE] p-2.5 rounded-xl shadow-sm border border-[#bccac0]/30 flex items-center gap-2.5 transition-all cursor-pointer text-left group"
+              title="Open Arrhenius Microbial Food Decay Predictor"
+            >
+              <span className="material-symbols-outlined text-[#006948] text-xl group-hover:scale-110 transition-transform">thermostat</span>
               <div>
-                <div className="text-[11px] text-[#3d4a42]">Cold Chains</div>
+                <div className="text-[11px] text-[#3d4a42] flex items-center gap-1">
+                  <span>Arrhenius Safety Engine</span>
+                  <span className="material-symbols-outlined text-[12px] text-[#006948]">arrow_forward</span>
+                </div>
                 <div className="text-sm font-bold text-[#006948] font-headline">
                   All Nominal (68°C Hot / 4°C Cold)
                 </div>
               </div>
-            </div>
+            </button>
             <div className="bg-white p-2.5 rounded-xl shadow-sm border border-[#bccac0]/30 flex items-center gap-2.5">
               <span className="material-symbols-outlined text-[#006194] text-xl">verified_user</span>
               <div>

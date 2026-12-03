@@ -1,8 +1,18 @@
-import React from 'react';
+interface FooterProps {
+  onOpenPrivacy?: () => void;
+  onOpenTerms?: () => void;
+  onOpenFaq?: () => void;
+  onOpenSupport?: () => void;
+}
 
-export const Footer: React.FC = () => {
+export const Footer: React.FC<FooterProps> = ({
+  onOpenPrivacy,
+  onOpenTerms,
+  onOpenFaq,
+  onOpenSupport,
+}) => {
   return (
-    <footer className="w-full bg-[#f2f3ff] mt-10 border-t border-[#bccac0]/30">
+    <footer className="w-full bg-[#FAF6EE] mt-10 border-t border-[#d8d2c4] transition-colors">
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-10">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
           {/* Col 1 */}
@@ -17,9 +27,9 @@ export const Footer: React.FC = () => {
               </div>
               <span className="font-headline font-bold text-lg text-[#006948]">NourishLink AI</span>
             </div>
-            <p className="text-xs text-[#3d4a42] leading-relaxed">
-              Zero-hunger operational command deploying edge vision, real-time microbial decay
-              telemetry, and dynamic CVRPTW dispatch corridors across high-density urban clusters.
+            <p className="text-xs text-[#4a584e] leading-relaxed">
+              Global zero-hunger operational command deploying edge vision, real-time microbial decay
+              telemetry, and dynamic CVRPTW dispatch corridors across worldwide communities.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-[#006194] font-medium pt-1">
               <span className="material-symbols-outlined text-base">verified_user</span>
@@ -29,66 +39,108 @@ export const Footer: React.FC = () => {
 
           {/* Col 2 */}
           <div>
-            <h4 className="text-sm font-bold text-[#131b2e] mb-2">Institutional Partners</h4>
-            <ul className="space-y-1 text-xs text-[#3d4a42]">
-              <li>Food Safety &amp; Standards Authority of India (FSSAI)</li>
-              <li>Ministry of Consumer Affairs &amp; Public Distribution</li>
-              <li>The Akshaya Patra National Kitchen Network</li>
-              <li>UNDP SDG Acceleration Innovation Lab</li>
+            <h4 className="text-sm font-bold text-[#1b2620] mb-2">Global Partner Network</h4>
+            <ul className="space-y-1 text-xs text-[#4a584e]">
+              <li>United Nations World Food Programme (WFP)</li>
+              <li>Global FoodBanking Network (GFN)</li>
+              <li>Food Safety &amp; Standards Authorities</li>
+              <li>UNDP SDG 2 Zero Hunger Acceleration Initiative</li>
             </ul>
           </div>
 
           {/* Col 3 */}
           <div>
-            <h4 className="text-sm font-bold text-[#131b2e] mb-2">Statutory Safeguards</h4>
-            <ul className="space-y-1 text-xs text-[#3d4a42]">
-              <li>Good Samaritan Food Donor Immunity Act (Sec 31-C)</li>
-              <li>Real-time Microbial HACCP Audit Vault</li>
-              <li>Autonomous Bio-gas Reroute Protocols</li>
-              <li>Traceable Dignity Ledger Tokens (DLT)</li>
+            <h4 className="text-sm font-bold text-[#1b2620] mb-2">Statutory Safeguards &amp; Help</h4>
+            <ul className="space-y-1 text-xs text-[#4a584e]">
+              <li>
+                <button
+                  onClick={onOpenTerms}
+                  className="hover:text-[#006948] transition-colors cursor-pointer text-left"
+                >
+                  Good Samaritan Legal Protection Shield
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={onOpenFaq}
+                  className="hover:text-[#006948] transition-colors cursor-pointer text-left"
+                >
+                  Food Safety &amp; Logistics FAQs
+                </button>
+              </li>
+              <li>
+                <span className="text-[#4a584e]">
+                  Real-time Microbial HACCP Audit Vault
+                </span>
+              </li>
+              <li>
+                <span className="text-[#4a584e]">
+                  Dynamic CVRPTW Route Optimization
+                </span>
+              </li>
             </ul>
           </div>
 
           {/* Col 4 */}
           <div>
-            <h4 className="text-sm font-bold text-[#131b2e] mb-2">Regional Coordination Hub</h4>
-            <p className="text-xs text-[#3d4a42] mb-1">
-              Operational Command Desk #4, Chandigarh Multimodal Hub
+            <h4 className="text-sm font-bold text-[#1b2620] mb-2">Global Operations Desk</h4>
+            <p className="text-xs text-[#4a584e] mb-1">
+              Worldwide Civic Infrastructure Dispatch · 24/7 Operations Hub
             </p>
-            <p className="text-xs text-[#131b2e] font-bold">
-              Direct Dispatch: 1800-NOURISH (Ext. 402)
+            <p className="text-xs text-[#1b2620] font-bold">
+              International Hotline: +1 (800) 668-7474 / 1800-NOURISH
             </p>
-            <p className="text-xs text-[#3d4a42]">
-              Encrypted Packet: dispatch@nourishlink.ai.gov.in
+            <p className="text-xs text-[#4a584e]">
+              Encrypted Dispatch: dispatch@nourishlink.global
             </p>
           </div>
         </div>
 
         {/* Legal Shield Card */}
-        <div className="bg-[#eaedff] rounded-xl p-4 mb-6 border border-[#bccac0]/30 shadow-sm">
+        <div className="bg-[#EFE9DC] rounded-xl p-4 mb-6 border border-[#d8d2c4] shadow-sm">
           <div className="flex items-start gap-3">
             <span className="material-symbols-outlined text-[#006948] text-2xl mt-0.5">shield</span>
             <div>
-              <h5 className="text-sm font-bold text-[#131b2e]">
-                FSSAI Good Samaritan Legal Protection Shield
+              <h5 className="text-sm font-bold text-[#1b2620]">
+                Statutory Good Samaritan Food Donation Protection
               </h5>
-              <p className="text-xs text-[#3d4a42] leading-relaxed mt-0.5">
-                Registered donors, commercial kitchens, and certified logistics volunteers are
-                protected under the Statutory Good Samaritan Food Donation Guidelines. All food logged
-                via NourishLink AI undergoing temperature &amp; sensory verification qualifies for
-                sovereign indemnification.
+              <p className="text-xs text-[#4a584e] leading-relaxed mt-0.5">
+                Registered donors, commercial kitchens, and verified volunteers worldwide are protected
+                under statutory Good Samaritan food recovery laws. All food logged via NourishLink AI
+                undergoing temperature &amp; sensory verification qualifies for safe civil liability exemption.
               </p>
             </div>
           </div>
         </div>
 
         {/* Copyright & Sublinks */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#3d4a42]">
-          <p>© 2025 NourishLink AI. Sovereign Civic Infrastructure under UN SDG 2 &amp; SDG 12 Alignment.</p>
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#4a584e]">
+          <p>© 2026 NourishLink AI. Sovereign Civic Infrastructure under UN SDG 2 &amp; SDG 12 Alignment.</p>
           <div className="flex items-center gap-4 font-medium">
-            <a className="hover:text-[#131b2e] transition-colors" href="#whitepaper">Security Whitepaper</a>
-            <a className="hover:text-[#131b2e] transition-colors" href="#esg">Audited ESG Ledger</a>
-            <a className="hover:text-[#131b2e] transition-colors" href="#privacy">Privacy Framework</a>
+            <button
+              onClick={onOpenPrivacy}
+              className="hover:text-[#006948] transition-colors cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <button
+              onClick={onOpenTerms}
+              className="hover:text-[#006948] transition-colors cursor-pointer"
+            >
+              Terms of Service
+            </button>
+            <button
+              onClick={onOpenFaq}
+              className="hover:text-[#006948] transition-colors cursor-pointer"
+            >
+              FAQs
+            </button>
+            <button
+              onClick={onOpenSupport}
+              className="hover:text-[#006948] transition-colors cursor-pointer font-bold text-[#006948]"
+            >
+              24/7 Rescue Desk
+            </button>
           </div>
         </div>
       </div>

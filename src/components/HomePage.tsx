@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActivePortal, AdminSubTab, DonorReceiverSubTab } from '../types.ts';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface HomePageProps {
   onSelectPortal: (portal: ActivePortal, subTab?: AdminSubTab | DonorReceiverSubTab) => void;
@@ -10,27 +11,48 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSelectPortal,
   onOpenQuickRescue,
 }) => {
+  const { t, currentLanguageInfo, openLanguageModal } = useLanguage();
+
   return (
     <div className="flex flex-col w-full pb-16">
-      {/* Hero Section */}
-      <section className="relative w-full bg-gradient-to-b from-[#e2e7ff]/70 via-[#faf8ff] to-[#faf8ff] px-4 md:px-6 pt-8 pb-12 overflow-hidden border-b border-[#bccac0]/20">
+      {/* Hero Section with Cream Background */}
+      <section className="relative w-full bg-gradient-to-b from-[#EFE7DA]/70 via-[#FAF6EE] to-[#FAF6EE] dark:from-gray-900 dark:via-gray-950 dark:to-gray-950 px-4 md:px-6 pt-8 pb-12 overflow-hidden border-b border-[#bccac0]/25">
         <div className="max-w-7xl mx-auto flex flex-col items-center text-center space-y-5">
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#85f8c4] text-[#002114] text-xs font-bold uppercase tracking-wider shadow-xs">
+          {/* Global Badge (Replaced Punjab GT Road Corridor with Global Food Rescue Grid) */}
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#85f8c4] text-[#002114] text-xs font-bold uppercase tracking-wider shadow-xs">
             <span className="w-2 h-2 rounded-full bg-[#006948] animate-ping"></span>
-            Punjab GT Road Corridor · Autonomous Civic Infrastructure
+            <span>{t('globalGridTag')}</span>
           </div>
 
-          <h1 className="font-headline font-extrabold text-3xl sm:text-5xl lg:text-6xl text-[#131b2e] max-w-4xl tracking-tight leading-tight">
-            Zero Food Waste. Zero Urban Hunger. <br />
-            <span className="text-[#006948]">Sovereign Dignity Logistics.</span>
+          <h1 className="font-headline font-extrabold text-3xl sm:text-5xl lg:text-6xl text-[#18221c] dark:text-white max-w-4xl tracking-tight leading-tight">
+            Zero Food Waste. Zero Global Hunger. <br />
+            <span className="text-[#006948] dark:text-emerald-400">Autonomous Dignity Logistics Worldwide.</span>
           </h1>
 
-          <p className="text-sm sm:text-base lg:text-lg text-[#3d4a42] max-w-3xl leading-relaxed">
-            NourishLink AI connects commercial banquet halls, temples, and restaurants with unhoused
-            shelters and daily-wage colonies in real-time. Powered by edge thermal vision, predictive
-            microbial decay modeling, and autonomous CVRPTW cold-chain dispatch.
+          <p className="text-sm sm:text-base lg:text-lg text-[#3d4a42] dark:text-gray-300 max-w-3xl leading-relaxed">
+            NourishLink AI operates across global metropolitan cities and regional corridors, connecting banquet halls, commercial kitchens, temples, and food surplus generators with unhoused shelters, transit shelters, and vulnerable communities in real time.
           </p>
+
+          {/* Global Hubs & Language Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-[#3d4a42] dark:text-gray-300">
+            <span className="font-bold flex items-center gap-1 text-[#006948] dark:text-emerald-400">
+              <span className="material-symbols-outlined text-sm">public</span>
+              Active Global Hubs:
+            </span>
+            {['London', 'New York', 'Tokyo', 'Nairobi', 'Delhi', 'Paris', 'São Paulo', 'Sydney', 'Toronto'].map((city) => (
+              <span key={city} className="px-2 py-0.5 rounded-md bg-white dark:bg-gray-800 border border-[#bccac0]/30 font-medium">
+                {city}
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={openLanguageModal}
+              className="px-2.5 py-0.5 rounded-md bg-[#006948] text-white font-bold flex items-center gap-1 hover:bg-[#00855d] transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-xs">translate</span>
+              <span>40 Languages (20 Indian + 20 Global)</span>
+            </button>
+          </div>
 
           {/* Dual Portal Entry CTAs */}
           <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
@@ -216,7 +238,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="space-y-2 pt-2 border-t border-[#bccac0]/20 text-xs text-[#131b2e]">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#006194] text-base">check_circle</span>
-                  <span><strong>Live Operations Hub:</strong> Punjab GT Road corridor grid telemetry with interactive map tracking.</span>
+                  <span><strong>Live Operations Hub:</strong> Global corridor grid telemetry with interactive map tracking and live intercepts.</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#006194] text-base">check_circle</span>
@@ -238,14 +260,22 @@ export const HomePage: React.FC<HomePageProps> = ({
                 onClick={() => onSelectPortal('admin', 'live-hub')}
                 className="flex-1 py-3 px-4 rounded-xl bg-[#131b2e] text-white font-headline font-bold text-xs hover:bg-[#283044] transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
               >
-                <span>Launch Admin Command Hub</span>
+                <span>Launch Admin Command</span>
                 <span className="material-symbols-outlined text-sm">arrow_forward</span>
               </button>
               <button
-                onClick={() => onSelectPortal('admin', 'census')}
-                className="py-3 px-4 rounded-xl bg-[#eaedff] text-[#131b2e] font-headline font-bold text-xs hover:bg-[#e2e7ff] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => onSelectPortal('admin', 'arrhenius')}
+                className="py-3 px-3.5 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-[#006948] dark:text-emerald-300 font-headline font-bold text-xs hover:bg-emerald-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                title="Launch Arrhenius Microbial Food Decay Predictor"
               >
-                <span>Census &amp; Slicer</span>
+                <span className="material-symbols-outlined text-sm">thermostat</span>
+                <span>Arrhenius Decay</span>
+              </button>
+              <button
+                onClick={() => onSelectPortal('admin', 'census')}
+                className="py-3 px-3 rounded-xl bg-[#eaedff] text-[#131b2e] font-headline font-bold text-xs hover:bg-[#e2e7ff] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Census</span>
               </button>
             </div>
           </div>
@@ -253,10 +283,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* Visual Operational Architecture (4 Pillars) */}
-      <section className="bg-[#f2f3ff] py-12 px-4 md:px-6 border-y border-[#bccac0]/20">
+      <section className="bg-[#F5EFE4] py-12 px-4 md:px-6 border-y border-[#bccac0]/25">
         <div className="max-w-7xl mx-auto space-y-8">
           <div className="text-center space-y-2 max-w-2xl mx-auto">
-            <h2 className="font-headline font-bold text-2xl sm:text-3xl text-[#131b2e]">
+            <h2 className="font-headline font-bold text-2xl sm:text-3xl text-[#18221c]">
               Four Pillars of Sovereign Food Rescue
             </h2>
             <p className="text-xs sm:text-sm text-[#3d4a42]">
@@ -270,7 +300,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="w-10 h-10 rounded-lg bg-[#85f8c4] text-[#002114] flex items-center justify-center">
                 <span className="material-symbols-outlined text-xl">thermostat</span>
               </div>
-              <h4 className="font-headline font-bold text-sm text-[#131b2e]">
+              <h4 className="font-headline font-bold text-sm text-[#18221c]">
                 Arrhenius Microbial Physics
               </h4>
               <p className="text-xs text-[#3d4a42] leading-relaxed">
@@ -284,7 +314,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="w-10 h-10 rounded-lg bg-[#ffdcc3] text-[#2f1500] flex items-center justify-center">
                 <span className="material-symbols-outlined text-xl">gavel</span>
               </div>
-              <h4 className="font-headline font-bold text-sm text-[#131b2e]">
+              <h4 className="font-headline font-bold text-sm text-[#18221c]">
                 Good Samaritan Safe Harbor
               </h4>
               <p className="text-xs text-[#3d4a42] leading-relaxed">
@@ -298,7 +328,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="w-10 h-10 rounded-lg bg-[#cce5ff] text-[#001d31] flex items-center justify-center">
                 <span className="material-symbols-outlined text-xl">contactless</span>
               </div>
-              <h4 className="font-headline font-bold text-sm text-[#131b2e]">
+              <h4 className="font-headline font-bold text-sm text-[#18221c]">
                 Offline Dignity Tokens
               </h4>
               <p className="text-xs text-[#3d4a42] leading-relaxed">
@@ -309,10 +339,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             {/* Pillar 4 */}
             <div className="bg-white p-5 rounded-xl border border-[#bccac0]/30 shadow-xs space-y-2.5">
-              <div className="w-10 h-10 rounded-lg bg-[#eaedff] text-[#131b2e] flex items-center justify-center">
+              <div className="w-10 h-10 rounded-lg bg-[#eaedff] text-[#18221c] flex items-center justify-center">
                 <span className="material-symbols-outlined text-xl">recycling</span>
               </div>
-              <h4 className="font-headline font-bold text-sm text-[#131b2e]">
+              <h4 className="font-headline font-bold text-sm text-[#18221c]">
                 Zero-Landfill Bio-Gas Failover
               </h4>
               <p className="text-xs text-[#3d4a42] leading-relaxed">

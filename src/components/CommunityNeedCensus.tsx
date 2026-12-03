@@ -1,9 +1,22 @@
 import React, { useState } from 'react';
-import { CensusNode, ScoutSMS } from '../types.ts';
+import { CensusNode, ScoutSMS, CommunityCensusReport } from '../types.ts';
 import { calculateBatchSlices } from '../utils/rescueMath.ts';
 import { AddCensusNodeModal } from './AddCensusNodeModal.tsx';
+import { HeadcountTrendsChart } from './HeadcountTrendsChart.tsx';
+import { requestScoutSmsParse, ScoutSmsResponse } from '../utils/geminiClient.ts';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
-export const CommunityNeedCensus: React.FC = () => {
+interface CommunityNeedCensusProps {
+  communityReports?: CommunityCensusReport[];
+  onApproveCommunityReport?: (reportId: string, node: CensusNode) => void;
+  onDeclineCommunityReport?: (reportId: string) => void;
+}
+
+export const CommunityNeedCensus: React.FC<CommunityNeedCensusProps> = ({
+  communityReports = [],
+  onApproveCommunityReport,
+  onDeclineCommunityReport,
+}) => {
   // Batch Slicer state
   const [batchSize, setBatchSize] = useState(150);
   const [nutritionalFilter, setNutritionalFilter] = useState<'protein' | 'roti'>('protein');
@@ -11,7 +24,13 @@ export const CommunityNeedCensus: React.FC = () => {
   const [totalVerifiedHeadcount, setTotalVerifiedHeadcount] = useState(1842);
   const [manifestModalOpen, setManifestModalOpen] = useState(false);
   const [addNodeModalOpen, setAddNodeModalOpen] = useState(false);
+  const [selectedReportForReview, setSelectedReportForReview] = useState<CommunityCensusReport | null>(null);
+  const [reportTabFilter, setReportTabFilter] = useState<'all' | 'pending' | 'verified'>('pending');
+  const { currentLanguage } = useLanguage();
   const [scoutInputText, setScoutInputText] = useState('');
+  const [smsParsing, setSmsParsing] = useState(false);
+  const [smsParseError, setSmsParseError] = useState<string | null>(null);
+  const [lastParsedSms, setLastParsedSms] = useState<ScoutSmsResponse | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
 
   // SMS Telemetry Feed
@@ -101,14 +120,35 @@ export const CommunityNeedCensus: React.FC = () => {
     }, 4500);
   };
 
-  const handleAddNewNode = (newNode: CensusNode) => {
+  const handleAddNewNode = (newNode: CensusNode, reportId?: string) => {
     setCensusNodes((prev) => ({
       ...prev,
       [newNode.id]: newNode,
     }));
     setSelectedNodeKey(newNode.id);
     setTotalVerifiedHeadcount((prev) => prev + newNode.headcount);
-    showToast(`New census node registered: "${newNode.name}" (+${newNode.headcount} hungry souls).`);
+    if (reportId && onApproveCommunityReport) {
+      onApproveCommunityReport(reportId, newNode);
+    }
+    setSelectedReportForReview(null);
+    setAddNodeModalOpen(false);
+    showToast(
+      reportId
+        ? `Community report for "${newNode.name}" verified & entered into corridor grid (+${newNode.headcount} souls)!`
+        : `New census node registered: "${newNode.name}" (+${newNode.headcount} hungry souls).`
+    );
+  };
+
+  const handleStartReviewReport = (report: CommunityCensusReport) => {
+    setSelectedReportForReview(report);
+    setAddNodeModalOpen(true);
+  };
+
+  const handleDeclineReport = (reportId: string, facilityName: string) => {
+    if (onDeclineCommunityReport) {
+      onDeclineCommunityReport(reportId);
+    }
+    showToast(`Report for "${facilityName}" marked as declined.`);
   };
 
   // Convert censusNodes record to array for slicing
@@ -121,24 +161,61 @@ export const CommunityNeedCensus: React.FC = () => {
 
   const activeNode = censusNodes[selectedNodeKey] || censusNodes['hospital'];
 
-  const handleScoutSubmit = (e: React.FormEvent) => {
+  const handleScoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scoutInputText.trim()) return;
+    const raw = scoutInputText.trim();
+    if (!raw || smsParsing) return;
 
-    const newSMS: ScoutSMS = {
-      id: `sms-${Date.now()}`,
-      sender: 'Simulated Scout',
-      phone: '+91 98140-SIMUL',
-      timeAgo: 'Just Now',
-      rawText: scoutInputText.trim().toUpperCase(),
-      parsedSummary: 'Parsed: Real-time headcount calibrated',
-      verified: true,
+    setSmsParsing(true);
+    setSmsParseError(null);
+    try {
+      const parsed = await requestScoutSmsParse(raw, currentLanguage);
+      const newSMS: ScoutSMS = {
+        id: `sms-${Date.now()}`,
+        sender: `Gemini NLP (${parsed.detectedLanguage})`,
+        phone: '+91 Field Mesh',
+        timeAgo: 'Just Now',
+        rawText: raw,
+        parsedSummary: `${parsed.parsedSummary} • ${parsed.headcount} souls (${parsed.children} kids, ${parsed.elderly} elders) • ${parsed.nutritionalPriority}`,
+        verified: true,
+      };
+
+      setSmsStream((prev) => [newSMS, ...prev]);
+      setLastParsedSms(parsed);
+      setScoutInputText('');
+      setTotalVerifiedHeadcount((prev) => prev + parsed.headcount);
+      showToast(
+        `Gemini parsed ${parsed.facilityName}: +${parsed.headcount} people (${parsed.urgency}).`
+      );
+    } catch (err) {
+      setSmsParseError(err instanceof Error ? err.message : 'Unable to parse scout SMS.');
+    } finally {
+      setSmsParsing(false);
+    }
+  };
+
+  const handlePromoteParsedSmsToNode = () => {
+    if (!lastParsedSms) return;
+    const nodeId = `sms-node-${Date.now()}`;
+    const newNode: CensusNode = {
+      id: nodeId,
+      code: `NODE AI-${String(Date.now()).slice(-4)}`,
+      name: lastParsedSms.facilityName,
+      category: lastParsedSms.category,
+      location: lastParsedSms.location || 'Field Corridor Sector',
+      headcount: lastParsedSms.headcount,
+      children: lastParsedSms.children,
+      elderly: lastParsedSms.elderly,
+      urgency: lastParsedSms.urgency,
+      coordinator: `Field Scout (${lastParsedSms.detectedLanguage} SMS Verified)`,
+      coordinates: 'Lat 31.2240, Lon 75.7708',
+      lat: 31.224,
+      lng: 75.7708,
+      locationMethod: 'gps',
+      timestamp: 'Just now',
     };
-
-    setSmsStream([newSMS, ...smsStream]);
-    setScoutInputText('');
-    setTotalVerifiedHeadcount((prev) => prev + 12);
-    showToast('SMS Telemetry digested: Headcount verified without internet.');
+    handleAddNewNode(newNode);
+    setLastParsedSms(null);
   };
 
   const handleSyncScouts = () => {
@@ -153,11 +230,11 @@ export const CommunityNeedCensus: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap text-xs">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#85f8c4] text-[#002114] font-bold tracking-wide uppercase">
               <span className="w-2 h-2 rounded-full bg-[#006948] animate-ping"></span>
-              Telemetry Live: Punjab Grand Trunk Corridor
+              Telemetry Live: Global Civic Hunger Census Grid
             </span>
             <span className="text-[#3d4a42] flex items-center gap-1 font-medium">
               <span className="material-symbols-outlined text-sm text-[#006948]">pin_drop</span>
-              Jalandhar • Phagwara • Ludhiana Industrial Belt
+              Global Operations Grid • Multilingual Field Verification
             </span>
             <span className="px-2 py-0.5 rounded bg-[#eaedff] text-[#131b2e] font-semibold">
               Active Census Nodes: 28 Verified
@@ -254,6 +331,236 @@ export const CommunityNeedCensus: React.FC = () => {
             <div className="font-headline font-bold text-2xl text-[#006948]">99.8%</div>
             <div className="text-xs text-[#3d4a42]">SLA: 0 kg to municipal landfill</div>
           </div>
+        </div>
+
+        {/* Inbound Community People Census Stream (Pending Admin Review & Grid Entry) */}
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#bccac0]/30 space-y-5 mb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-[#bccac0]/20">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-[#e2f7ec] text-[#006948]">
+                  <span className="material-symbols-outlined text-xl">how_to_reg</span>
+                </span>
+                <h2 className="font-headline font-bold text-lg text-[#131b2e]">
+                  Inbound Community People Census Stream
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#ffdcc3] text-[#2f1500] text-xs font-bold">
+                  {communityReports.filter((r) => r.status === 'pending').length} Pending Grid Entry
+                </span>
+              </div>
+              <p className="text-xs text-[#3d4a42] mt-1 max-w-3xl">
+                Community scouts and local people report real-time headcounts with <strong>accurate GPS</strong> or <strong>map-pointed locations</strong>. Review inbound reports and click <strong>"Review &amp; Enter into Corridor Grid"</strong> to lock them into the autonomous CVRPTW dispatch engine.
+              </p>
+            </div>
+
+            {/* Filter Tabs */}
+            <div className="flex items-center p-1 bg-[#eaedff] rounded-xl border border-[#bccac0]/30 gap-1 self-start md:self-auto">
+              <button
+                type="button"
+                onClick={() => setReportTabFilter('pending')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  reportTabFilter === 'pending'
+                    ? 'bg-[#006948] text-white shadow-sm'
+                    : 'text-[#3d4a42] hover:bg-white'
+                }`}
+              >
+                <span>Pending Review</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-mono">
+                  {communityReports.filter((r) => r.status === 'pending').length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReportTabFilter('verified')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  reportTabFilter === 'verified'
+                    ? 'bg-[#006948] text-white shadow-sm'
+                    : 'text-[#3d4a42] hover:bg-white'
+                }`}
+              >
+                <span>Entered in Grid</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-mono">
+                  {communityReports.filter((r) => r.status === 'verified_entered').length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReportTabFilter('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  reportTabFilter === 'all'
+                    ? 'bg-[#006948] text-white shadow-sm'
+                    : 'text-[#3d4a42] hover:bg-white'
+                }`}
+              >
+                <span>All ({communityReports.length})</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Cards Grid */}
+          {(() => {
+            const filteredReports = communityReports.filter((r) => {
+              if (reportTabFilter === 'pending') return r.status === 'pending';
+              if (reportTabFilter === 'verified') return r.status === 'verified_entered';
+              return true;
+            });
+
+            if (filteredReports.length === 0) {
+              return (
+                <div className="p-8 text-center bg-[#f2f3ff] rounded-xl border border-dashed border-[#bccac0]/40 text-xs text-[#3d4a42]">
+                  <span className="material-symbols-outlined text-3xl text-[#3d4a42]/50 mb-1">done_all</span>
+                  <p className="font-bold text-[#131b2e]">
+                    {reportTabFilter === 'pending'
+                      ? 'No pending community census reports awaiting entry.'
+                      : 'No community reports in this category.'}
+                  </p>
+                  <p className="text-[11px] mt-0.5">
+                    Submissions from the Community Portal appear here instantly with accurate GPS / Map-pointed coordinates.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredReports.map((report) => {
+                  const isPending = report.status === 'pending';
+                  return (
+                    <div
+                      key={report.id}
+                      className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 transition-all ${
+                        isPending
+                          ? 'bg-[#faf8ff] border-[#006948]/30 hover:border-[#006948] shadow-sm'
+                          : 'bg-[#f4f7f5] border-[#bccac0]/30 opacity-90'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        {/* Header: Category & Status */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#eaedff] text-[#006194]">
+                              {report.category}
+                            </span>
+                            <h3 className="font-headline font-bold text-sm text-[#131b2e] mt-1">
+                              {report.facilityName}
+                            </h3>
+                          </div>
+                          {isPending ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#ffdcc3] text-[#2f1500] text-[10px] font-bold shrink-0 flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>
+                              Pending Entry
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#006948] text-[10px] font-bold shrink-0 flex items-center gap-1">
+                              <span className="material-symbols-outlined text-xs">check_circle</span>
+                              Active in Grid
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Location Address & Accurate Method Tag */}
+                        <div className="text-xs text-[#3d4a42] flex items-center gap-1">
+                          <span className="material-symbols-outlined text-xs text-[#006948]">pin_drop</span>
+                          <span className="truncate">{report.locationAddress}</span>
+                        </div>
+
+                        {/* Precise Coordinates Badge (GPS vs Map Pointed) */}
+                        <div className="bg-[#f2f3ff] p-2 rounded-lg text-[11px] font-mono flex items-center justify-between border border-[#bccac0]/20">
+                          <span className="text-[#006948] font-bold">
+                            Lat {report.lat.toFixed(4)}, Lon {report.lng.toFixed(4)}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                              report.locationMethod === 'gps'
+                                ? 'bg-[#85f8c4] text-[#002114]'
+                                : 'bg-[#e2e7ff] text-[#002b66]'
+                            }`}
+                          >
+                            {report.locationMethod === 'gps' ? '📍 GPS Locked' : '🗺️ Pointed on Map'}
+                          </span>
+                        </div>
+
+                        {/* Headcount Breakdown Pill */}
+                        <div className="grid grid-cols-3 gap-1.5 text-center pt-1">
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Total Souls</span>
+                            <span className="font-bold text-xs text-[#006948] font-mono">
+                              {report.headcount}
+                            </span>
+                          </div>
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Children</span>
+                            <span className="font-bold text-xs text-[#904d00] font-mono">
+                              {report.children}
+                            </span>
+                          </div>
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Elderly</span>
+                            <span className="font-bold text-xs text-[#006194] font-mono">
+                              {report.elderly}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Urgency & Food Need */}
+                        <div className="text-[11px] text-[#131b2e] flex items-center justify-between pt-1 border-t border-[#bccac0]/20">
+                          <span className="font-semibold text-[#904d00]">{report.urgency}</span>
+                          <span className="text-[#3d4a42] text-[10px] truncate max-w-[140px]">
+                            {report.foodPreference}
+                          </span>
+                        </div>
+
+                        {report.notes && (
+                          <div className="text-[10px] text-[#3d4a42] italic bg-white/70 p-1.5 rounded border border-[#bccac0]/20">
+                            "{report.notes}"
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Footer: Reporter details & Actions */}
+                      <div className="pt-2 border-t border-[#bccac0]/20 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] text-[#3d4a42]">
+                          <span>
+                            Reported by: <strong>{report.reporterName}</strong> ({report.reporterPhone})
+                          </span>
+                          <span className="font-mono">{report.submittedAt}</span>
+                        </div>
+
+                        {isPending ? (
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleStartReviewReport(report)}
+                              className="flex-1 py-2 px-3 rounded-lg bg-[#006948] text-white font-headline font-bold text-xs hover:bg-[#00855d] transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95"
+                            >
+                              <span className="material-symbols-outlined text-sm">edit_location</span>
+                              <span>Review &amp; Enter into Corridor Grid &rarr;</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeclineReport(report.id, report.facilityName)}
+                              className="p-2 rounded-lg bg-gray-100 hover:bg-red-100 text-gray-600 hover:text-red-700 transition-colors cursor-pointer"
+                              title="Decline / Duplicate"
+                            >
+                              <span className="material-symbols-outlined text-sm">close</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="bg-emerald-50 text-emerald-800 text-[11px] font-bold p-1.5 rounded-lg flex items-center justify-center gap-1 border border-emerald-200">
+                            <span className="material-symbols-outlined text-sm">verified</span>
+                            <span>Locked into Autonomous Corridor Grid</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Bento Row 1: Dynamic Batch Slicer & Census Nodes Map */}
@@ -560,6 +867,11 @@ export const CommunityNeedCensus: React.FC = () => {
           </div>
         </div>
 
+        {/* Recharts Bar Chart: 7-Day Headcount Trends Across Shelter Locations */}
+        <div className="mb-8">
+          <HeadcountTrendsChart censusNodes={censusNodes} />
+        </div>
+
         {/* Bento Row 2: Offline Dignity Token Architecture & Grassroots Scout Intake */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch mb-8">
           {/* Offline Dignity Token System (Col 7) */}
@@ -700,29 +1012,65 @@ export const CommunityNeedCensus: React.FC = () => {
               ))}
             </div>
 
-            {/* Scout Report Form */}
-            <form onSubmit={handleScoutSubmit} className="bg-[#f2f3ff] p-3 rounded-xl space-y-2 border border-[#bccac0]/20">
-              <div className="text-xs text-[#131b2e] font-bold flex items-center gap-1">
-                <span className="material-symbols-outlined text-sm text-[#904d00]">add_circle</span>
-                Simulate Incoming Scout SMS
+            {/* Scout Report Form (Powered by Gemini Multilingual NLP) */}
+            <form onSubmit={handleScoutSubmit} className="bg-[#f2f3ff] dark:bg-slate-900/70 p-3 rounded-xl space-y-2 border border-[#bccac0]/20 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs text-[#131b2e] dark:text-slate-100 font-bold flex items-center gap-1">
+                  <span className="material-symbols-outlined text-sm text-[#006948] dark:text-emerald-400">auto_awesome</span>
+                  Parse Incoming Multilingual Scout SMS (Gemini AI)
+                </div>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#85f8c4] text-[#002114] font-bold">
+                  40+ Languages
+                </span>
               </div>
               <div className="flex gap-2">
                 <input
                   type="text"
                   required
-                  placeholder="e.g. HEADCOUNT 40 MODEL TOWN FLYOVER"
+                  disabled={smsParsing}
+                  placeholder="e.g. 35 migrant families at Sugar Mill Gate 2, 12 kids, urgent khichdi needed"
                   value={scoutInputText}
                   onChange={(e) => setScoutInputText(e.target.value)}
-                  className="flex-1 px-3 py-2 bg-white text-[#131b2e] rounded-lg text-xs placeholder:text-gray-400 focus:outline-none border border-[#bccac0]/30"
+                  className="flex-1 px-3 py-2 bg-white dark:bg-slate-800 text-[#131b2e] dark:text-slate-100 rounded-lg text-xs placeholder:text-gray-400 focus:outline-none border border-[#bccac0]/30 dark:border-slate-700"
                 />
                 <button
                   type="submit"
-                  className="px-3.5 py-2 bg-[#006948] text-white rounded-lg text-xs font-bold hover:bg-[#00855d] transition-colors flex items-center gap-1 shadow-sm cursor-pointer"
+                  disabled={smsParsing}
+                  className="px-3.5 py-2 bg-[#006948] disabled:opacity-60 text-white rounded-lg text-xs font-bold hover:bg-[#00855d] transition-colors flex items-center gap-1 shadow-sm cursor-pointer shrink-0"
                 >
-                  <span>Transmit</span>
-                  <span className="material-symbols-outlined text-sm">send</span>
+                  <span>{smsParsing ? 'Parsing...' : 'Parse SMS'}</span>
+                  <span className={`material-symbols-outlined text-sm ${smsParsing ? 'animate-spin' : ''}`}>
+                    {smsParsing ? 'progress_activity' : 'auto_awesome'}
+                  </span>
                 </button>
               </div>
+              {smsParseError && (
+                <div className="text-xs text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2 rounded-lg border border-rose-200 dark:border-rose-900">
+                  {smsParseError}
+                </div>
+              )}
+              {lastParsedSms && (
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-[#006948]/30 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#006948] dark:text-emerald-400">
+                      Extracted: {lastParsedSms.facilityName} ({lastParsedSms.category})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handlePromoteParsedSmsToNode}
+                      className="px-2.5 py-1 rounded-md bg-[#006948] text-white text-[10px] font-bold hover:bg-[#00855d] cursor-pointer"
+                    >
+                      + Add to Active Census Grid
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[11px] text-[#3d4a42] dark:text-slate-300">
+                    <span>Headcount: <strong>{lastParsedSms.headcount}</strong></span>
+                    <span>Children: <strong>{lastParsedSms.children}</strong></span>
+                    <span>Elderly: <strong>{lastParsedSms.elderly}</strong></span>
+                    <span>Diet: <strong>{lastParsedSms.nutritionalPriority}</strong></span>
+                  </div>
+                </div>
+              )}
             </form>
 
             {/* Toast Feedback */}
@@ -837,8 +1185,12 @@ export const CommunityNeedCensus: React.FC = () => {
       {/* Modal to Register New Census Node with GPS / Interactive Map */}
       <AddCensusNodeModal
         isOpen={addNodeModalOpen}
-        onClose={() => setAddNodeModalOpen(false)}
+        onClose={() => {
+          setAddNodeModalOpen(false);
+          setSelectedReportForReview(null);
+        }}
         onAddNode={handleAddNewNode}
+        initialReport={selectedReportForReview}
       />
 
       {/* Toast Notification */}

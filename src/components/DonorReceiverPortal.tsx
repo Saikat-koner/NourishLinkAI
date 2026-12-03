@@ -1,19 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { DonorReceiverSubTab, FoodCategory, InboundConsignment } from '../types.ts';
+import { DonorReceiverSubTab, FoodCategory, InboundConsignment, CommunityCensusReport } from '../types.ts';
 import { LocationSelector } from './LocationSelector.tsx';
 import { calculateDecayWindow, calculateEmissionsDiverted } from '../utils/rescueMath.ts';
 import { DEFAULT_DONOR_PROFILE } from './DonorProfileModal.tsx';
 import { DonationHistoryTimeline, INITIAL_RESCUE_OPERATIONS } from './DonationHistoryTimeline.tsx';
 import { CommunityLeaderboard } from './CommunityLeaderboard.tsx';
+import { FoodInspectionResponse, requestFoodInspection } from '../utils/geminiClient.ts';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface DonorReceiverPortalProps {
   initialSubTab?: DonorReceiverSubTab;
   onDispatchToFleet?: (data: any) => void;
+  communityReports?: CommunityCensusReport[];
+  onSendCommunityReport?: (report: CommunityCensusReport) => void;
 }
 
 export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
   initialSubTab = 'donate',
   onDispatchToFleet,
+  communityReports = [],
+  onSendCommunityReport,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DonorReceiverSubTab>(initialSubTab);
 
@@ -91,12 +97,19 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
     method: 'map' as 'gps' | 'map',
   });
 
-  // Vision scanner state
+  const { currentLanguage } = useLanguage();
+
+  // Vision scanner state (powered by Google Gemini multimodal inspection)
   const [isScanning, setIsScanning] = useState(false);
   const [thermalTemp, setThermalTemp] = useState(71.8);
   const [steamVapor, setSteamVapor] = useState(97.4);
   const [freshnessGrade, setFreshnessGrade] = useState(98);
   const [modelConfidence, setModelConfidence] = useState(99.4);
+  const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(null);
+  const [uploadedBase64, setUploadedBase64] = useState<string | null>(null);
+  const [uploadedMimeType, setUploadedMimeType] = useState<string | null>(null);
+  const [geminiInspection, setGeminiInspection] = useState<FoodInspectionResponse | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
   // Inbound Consignments for Receivers
   const [inboundDeliveries, setInboundDeliveries] = useState<InboundConsignment[]>([
@@ -132,16 +145,22 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
     },
   ]);
 
-  // Request Food Aid form state
-  const [reqShelterName, setReqShelterName] = useState('');
+  // Community Census & Food Aid form state
+  const [reqShelterName, setReqShelterName] = useState('Phagwara Sugar Mill Basti');
+  const [reqCategory, setReqCategory] = useState<CommunityCensusReport['category']>('Slum Cluster');
   const [reqHeadcount, setReqHeadcount] = useState(75);
-  const [reqMealType, setReqMealType] = useState('Hot Cooked Dinner (Khichdi or Curry-Rice)');
-  const [reqUrgency, setReqUrgency] = useState('Within 45 Mins');
+  const [reqChildren, setReqChildren] = useState(24);
+  const [reqElderly, setReqElderly] = useState(14);
+  const [reqMealType, setReqMealType] = useState('Hot Cooked Dinner (Khichdi or Dal-Roti)');
+  const [reqUrgency, setReqUrgency] = useState('Critical Need (< 1 hr)');
+  const [reqReporterName, setReqReporterName] = useState('Harpreet Kaur');
+  const [reqReporterPhone, setReqReporterPhone] = useState('+91 98721-44512');
+  const [reqNotes, setReqNotes] = useState('Behind Mill Gate 4, near municipal tube-well. Water supply limited.');
   const [reqLocation, setReqLocation] = useState({
-    lat: 31.3260,
-    lng: 75.5762,
-    address: 'GT Road Sector, Punjab',
-    method: 'map' as 'gps' | 'map',
+    lat: 31.2215,
+    lng: 75.7650,
+    address: 'Sugar Mill Labour Basti, GT Road, Phagwara, Punjab',
+    method: 'gps' as 'gps' | 'map',
   });
 
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
@@ -172,25 +191,79 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
     }, 4500);
   };
 
-  const handleRunScan = () => {
-    setIsScanning(true);
-    setTimeout(() => {
-      const newTemp = parseFloat((70.5 + Math.random() * 3.5).toFixed(1));
-      const newSteam = parseFloat((96.0 + Math.random() * 3.5).toFixed(1));
-      const newGrade = 98 + Math.floor(Math.random() * 2);
-      const newConf = parseFloat((99.1 + Math.random() * 0.8).toFixed(1));
+  const handleFoodPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setScanError('Please upload a JPEG, PNG, or WebP food tray photo.');
+      return;
+    }
+    if (file.size > 7 * 1024 * 1024) {
+      setScanError('Photo must be under 7 MB.');
+      return;
+    }
+    setScanError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      setUploadedPreviewUrl(dataUrl);
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      setUploadedBase64(base64);
+      setUploadedMimeType(file.type);
+    };
+    reader.readAsDataURL(file);
+  };
 
-      setThermalTemp(newTemp);
-      setSteamVapor(newSteam);
-      setFreshnessGrade(newGrade);
-      setModelConfidence(newConf);
-      setIsScanning(false);
+  const handleRunScan = async () => {
+    setIsScanning(true);
+    setScanError(null);
+    try {
+      const result = await requestFoodInspection({
+        imageBase64: uploadedBase64 ?? undefined,
+        imageMimeType: uploadedMimeType ?? undefined,
+        dishName: typedFoodName,
+        category: selectedCategory.name,
+        portions,
+        cookingTime,
+        temperatureC: thermalTemp,
+        dietary,
+        language: currentLanguage,
+      });
+
+      setGeminiInspection(result);
+      setFreshnessGrade(Math.max(0, Math.min(100, result.freshnessScore)));
+      setModelConfidence(Number(result.confidencePercent.toFixed(1)));
+      if (result.safeHoldingMinutes > 0) {
+        setCountdownSeconds(result.safeHoldingMinutes * 60);
+      }
 
       showToast(
-        'Vision AI Verification Complete',
-        `Food: "${typedFoodName}" | Category: ${selectedCategory.name} | Thermal: ${newTemp}°C | Grade ${newGrade}/100 FSSAI Compliant`
+        'Gemini Food Safety Inspection Complete',
+        `${result.detectedDishName} | Grade: ${result.haccpGrade} (${result.freshnessScore}/100) | Safe Window: ~${result.safeHoldingMinutes} mins`
       );
-    }, 1200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gemini food inspection failed.';
+      setScanError(msg);
+      showToast('Inspection Error', msg);
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleApplyGeminiMetadata = () => {
+    if (!geminiInspection) return;
+    setTypedFoodName(geminiInspection.detectedDishName);
+    const matchedCat = foodCategories.find((c) => c.id === geminiInspection.recommendedCategoryId);
+    if (matchedCat) {
+      setSelectedCategory(matchedCat);
+    }
+    if (['veg', 'jain', 'halal'].includes(geminiInspection.dietaryClassification)) {
+      setDietary(geminiInspection.dietaryClassification);
+    }
+    showToast(
+      'AI Findings Applied',
+      `Updated intake form with "${geminiInspection.detectedDishName}" and HACCP holding window.`
+    );
   };
 
   const handleBroadcastRescue = () => {
@@ -221,11 +294,45 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
 
   const handleRequestAidSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!reqShelterName.trim()) {
+      showToast('Validation Error', 'Please enter a facility or settlement name.');
+      return;
+    }
+
+    const newReport: CommunityCensusReport = {
+      id: `rep-${Date.now()}`,
+      facilityName: reqShelterName.trim(),
+      category: reqCategory,
+      headcount: reqHeadcount,
+      children: reqChildren,
+      elderly: reqElderly,
+      urgency: reqUrgency,
+      foodPreference: reqMealType,
+      reporterName: reqReporterName.trim() || 'Community Scout',
+      reporterPhone: reqReporterPhone.trim() || '+91 98765-XXXXX',
+      locationAddress: reqLocation.address,
+      lat: reqLocation.lat,
+      lng: reqLocation.lng,
+      locationMethod: reqLocation.method,
+      notes: reqNotes.trim(),
+      submittedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      status: 'pending',
+    };
+
+    if (onSendCommunityReport) {
+      onSendCommunityReport(newReport);
+    }
+
     showToast(
-      'Emergency Aid Request Transmitted!',
-      `Request for ${reqHeadcount} meals at "${reqShelterName}" broadcasted to GT Road autonomous fleet dispatchers.`
+      'Census Transmitted to Admin Desk!',
+      `Report for ${reqHeadcount} people at "${newReport.facilityName}" sent with accurate ${
+        reqLocation.method === 'gps' ? 'GPS auto-lock' : 'Map-pointed coordinates'
+      } (Lat: ${reqLocation.lat.toFixed(4)}, Lon: ${reqLocation.lng.toFixed(4)}). Awaiting admin grid entry.`
     );
+
+    // Reset fields for next entry
     setReqShelterName('');
+    setReqNotes('');
   };
 
   const weightKg = Math.round(portions * 0.35);
@@ -287,8 +394,8 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
                   : 'text-[#3d4a42] hover:bg-white hover:text-[#131b2e]'
               }`}
             >
-              <span className="material-symbols-outlined text-base">emergency_share</span>
-              <span>3. Request Food Aid</span>
+              <span className="material-symbols-outlined text-base">how_to_reg</span>
+              <span>3. Community Census &amp; Aid</span>
             </button>
 
             <button
@@ -543,37 +650,40 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
 
             {/* Right Column (5 cols): AI Vision Scanner & Manifest */}
             <div className="lg:col-span-5 flex flex-col gap-6">
-              {/* Edge AI Vision Scanner */}
-              <div className="bg-white p-6 rounded-xl shadow-sm border border-[#bccac0]/30 space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-[#bccac0]/20">
+              {/* Gemini Vision & HACCP Inspector */}
+              <div className="bg-white dark:bg-[#131b2e] p-6 rounded-xl shadow-sm border border-[#bccac0]/30 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-[#bccac0]/20 dark:border-slate-800">
                   <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#006948] text-xl">photo_camera</span>
-                    <h3 className="font-headline font-bold text-base text-[#131b2e]">
-                      Snap-to-Verify Vision AI
+                    <span className="material-symbols-outlined text-[#006948] dark:text-emerald-400 text-xl">photo_camera</span>
+                    <h3 className="font-headline font-bold text-base text-[#131b2e] dark:text-slate-100">
+                      Snap-to-Verify Gemini Vision AI
                     </h3>
                   </div>
                   <span className="text-xs px-2 py-0.5 rounded bg-[#85f8c4] text-[#002114] font-bold">
-                    Edge ML ResNet-50
+                    Gemini Vision
                   </span>
                 </div>
 
-                {/* Camera Viewport */}
+                {/* Camera / Uploaded Photo Viewport */}
                 <div className="relative w-full aspect-video bg-[#131b2e] rounded-xl overflow-hidden shadow-inner flex flex-col justify-between p-3">
                   <img
-                    alt="Thermal culinary tray view"
+                    alt="Food surplus tray preview"
                     className="absolute inset-0 w-full h-full object-cover opacity-85 pointer-events-none"
-                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuAItXNOgQhhNPkGpWe-TyJqy4rLt_K6aYtxiZCTGT4ylRnfcASaYZ1DhkYdcjXRAbz76Ot754YOXPSSFkOXBF89ATiHzr0k-PtvzbDHjBGDPxH4X8NccdwZu9FZCxOIpkMOgJXiZfIMPBOj-Bgj0sO_M3TwxgKurPjBAjhiz53ma8_UJXboGf1JbN0K2OZINb0JYZqtGZ8dKoN9g-MsSbpIpMaI1PJTO7URVvYNGsKxSDfO6xmHuTijbw"
+                    src={
+                      uploadedPreviewUrl ||
+                      'https://lh3.googleusercontent.com/aida-public/AB6AXuAItXNOgQhhNPkGpWe-TyJqy4rLt_K6aYtxiZCTGT4ylRnfcASaYZ1DhkYdcjXRAbz76Ot754YOXPSSFkOXBF89ATiHzr0k-PtvzbDHjBGDPxH4X8NccdwZu9FZCxOIpkMOgJXiZfIMPBOj-Bgj0sO_M3TwxgKurPjBAjhiz53ma8_UJXboGf1JbN0K2OZINb0JYZqtGZ8dKoN9g-MsSbpIpMaI1PJTO7URVvYNGsKxSDfO6xmHuTijbw'
+                    }
                   />
 
                   <div className="relative z-10 flex items-center justify-between font-mono font-bold text-[10px] text-white bg-black/60 backdrop-blur-md px-2 py-1 rounded">
-                    <span className="flex items-center gap-1 text-[#ba1a1a]">
-                      <span className="w-2 h-2 rounded-full bg-[#ba1a1a] animate-ping"></span>
-                      LIVE SENSOR FEED
+                    <span className="flex items-center gap-1 text-[#85f8c4]">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                      {uploadedPreviewUrl ? 'CUSTOM PHOTO LOADED' : 'LIVE TRAY PREVIEW'}
                     </span>
                     <span className="text-[#85f8c4]">CONFIDENCE: {modelConfidence}%</span>
                   </div>
 
-                  {/* Bounding Box Annotated with Typed Food Name */}
+                  {/* Bounding Box Annotated with Food Name */}
                   <div className="relative z-10 my-auto w-full px-2">
                     <div
                       className={`w-4/5 mx-auto p-2 rounded bg-[#006948]/20 border-2 border-[#85f8c4] transition-all duration-500 ${
@@ -582,42 +692,100 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
                     >
                       <div className="flex justify-between items-start font-mono font-bold text-[10px]">
                         <span className="bg-[#006948] text-white px-1.5 py-0.5 rounded truncate max-w-[170px]">
-                          {typedFoodName.toUpperCase()}
+                          {(geminiInspection?.detectedDishName || typedFoodName).toUpperCase()}
                         </span>
                         <span className="bg-black/80 text-[#85f8c4] px-1.5 py-0.5 rounded">
-                          TYPE: {selectedCategory.name.toUpperCase()}
+                          SCORE: {freshnessGrade}/100
                         </span>
                       </div>
                       <div className="h-12 flex items-center justify-center">
                         <span className={`material-symbols-outlined text-2xl text-[#85f8c4] ${isScanning ? 'animate-spin' : ''}`}>
-                          data_saver_on
+                          {isScanning ? 'progress_activity' : 'data_saver_on'}
                         </span>
                       </div>
                       <div className="flex justify-between items-end font-mono text-[10px] text-white bg-black/80 p-1 rounded">
                         <span className="text-[#ffdcc3]">TEMP_IR: {thermalTemp}°C</span>
-                        <span className="text-[#85f8c4]">FSSAI GRADE: A+</span>
+                        <span className="text-[#85f8c4]">
+                          HACCP: {geminiInspection?.haccpGrade || 'Class A+'}
+                        </span>
                       </div>
                     </div>
                   </div>
 
                   <div className="relative z-10 flex items-center justify-between text-[11px] text-white bg-black/60 backdrop-blur-md px-2.5 py-1 rounded">
                     <span>Vapor: {steamVapor}% Peak</span>
-                    <span className="text-[#85f8c4] font-bold">Hot Holding Safe</span>
+                    <span className="text-[#85f8c4] font-bold">
+                      {geminiInspection?.recommendedContainment || 'Hot Holding Safe'}
+                    </span>
                   </div>
                 </div>
 
-                {/* Scan Button */}
-                <button
-                  type="button"
-                  disabled={isScanning}
-                  onClick={handleRunScan}
-                  className="w-full py-2.5 bg-[#006948] text-white text-xs font-bold rounded-lg shadow-sm hover:bg-[#00855d] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-75"
-                >
-                  <span className={`material-symbols-outlined text-base ${isScanning ? 'animate-spin' : ''}`}>
-                    {isScanning ? 'refresh' : 'auto_fix_high'}
-                  </span>
-                  <span>{isScanning ? 'Evaluating Sensory Array...' : 'Re-Scan Trays with Sensory AI'}</span>
-                </button>
+                {/* Upload Real Food Photo + Run Gemini Scan */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="flex-1 py-2.5 px-3 bg-[#FAF6EE] dark:bg-slate-800 hover:bg-[#EBE4D5] dark:hover:bg-slate-700 text-[#18221c] dark:text-slate-100 text-xs font-bold rounded-lg border border-[#bccac0]/40 dark:border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span className="material-symbols-outlined text-base text-[#006948] dark:text-emerald-400">upload</span>
+                    <span>{uploadedPreviewUrl ? 'Change Food Photo' : 'Upload Food Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleFoodPhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={isScanning}
+                    onClick={handleRunScan}
+                    className="flex-1 py-2.5 px-3 bg-[#006948] text-white text-xs font-bold rounded-lg shadow-sm hover:bg-[#00855d] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-75"
+                  >
+                    <span className={`material-symbols-outlined text-base ${isScanning ? 'animate-spin' : ''}`}>
+                      {isScanning ? 'progress_activity' : 'auto_awesome'}
+                    </span>
+                    <span>{isScanning ? 'Inspecting with Gemini...' : 'Inspect with Gemini AI'}</span>
+                  </button>
+                </div>
+
+                {scanError && (
+                  <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-1.5">
+                    <span className="material-symbols-outlined text-sm mt-0.5">error</span>
+                    <span>{scanError}</span>
+                  </div>
+                )}
+
+                {geminiInspection && (
+                  <div className="p-3.5 rounded-xl bg-[#FAF6EE] dark:bg-slate-900/70 border border-[#006948]/30 dark:border-emerald-800/60 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#006948] dark:text-emerald-400 flex items-center gap-1">
+                        <span className="material-symbols-outlined text-sm">verified</span>
+                        Gemini Inspection Report
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleApplyGeminiMetadata}
+                        className="px-2 py-0.5 rounded bg-[#006948] text-white text-[10px] font-bold hover:bg-[#00855d] cursor-pointer"
+                      >
+                        Apply to Form
+                      </button>
+                    </div>
+                    <p className="text-[#18221c] dark:text-slate-200 leading-relaxed">
+                      <strong>Observations:</strong> {geminiInspection.visualObservations}
+                    </p>
+                    <p className="text-[#3d4a42] dark:text-slate-300 leading-relaxed">
+                      <strong>Handling:</strong> {geminiInspection.handlingGuidance}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-300 text-[10px] font-semibold">
+                        Risk: {geminiInspection.primaryPathogenRisk}
+                      </span>
+                      {geminiInspection.allergens.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[10px] font-semibold">
+                          Allergens: {geminiInspection.allergens.join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Legal Manifest & Final Dispatch */}
@@ -793,90 +961,359 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
           </div>
         )}
 
-        {/* SUB-TAB 3: REQUEST EMERGENCY FOOD AID */}
+        {/* SUB-TAB 3: SEND COMMUNITY PEOPLE CENSUS TO ADMIN DESK */}
         {activeSubTab === 'request-aid' && (
-          <div className="max-w-2xl mx-auto bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-[#bccac0]/30 space-y-5">
-            <div className="pb-3 border-b border-[#bccac0]/20 space-y-1">
-              <div className="flex items-center gap-2 text-[#904d00]">
-                <span className="material-symbols-outlined text-2xl">emergency_share</span>
-                <h2 className="font-headline font-bold text-lg text-[#131b2e]">
-                  Request Emergency Food Aid
+          <div className="space-y-8 animate-in fade-in duration-300">
+            {/* Header / Instructions Banner */}
+            <div className="bg-gradient-to-r from-[#004b33] via-[#006948] to-[#00855d] text-white p-6 sm:p-8 rounded-2xl shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#85f8c4] text-[#002114] text-xs font-bold uppercase tracking-wider">
+                    Grassroots Community Telemetry
+                  </span>
+                  <span className="text-emerald-200 text-xs font-medium">GT Road Food Corridor</span>
+                </div>
+                <h2 className="font-headline font-extrabold text-2xl lg:text-3xl text-white tracking-tight">
+                  Send Community People Census to Admin Desk
                 </h2>
+                <p className="text-xs sm:text-sm text-emerald-100 leading-relaxed">
+                  Field scouts, shelter coordinators, and local community members: submit accurate headcount
+                  censuses of people needing food. Pinpoint the exact location using <strong>GPS auto-detection</strong> or by <strong>pointing directly on the interactive map</strong>. The dispatch admin will review your report and enter it straight into the active autonomous rescue grid.
+                </p>
               </div>
-              <p className="text-xs text-[#3d4a42]">
-                Are you running a shelter, labor camp, or community center in need of warm meals? Submit
-                your need to be queued in the CVRPTW dynamic dispatch matrix.
-              </p>
+
+              <div className="flex flex-col gap-2 shrink-0 bg-black/30 backdrop-blur-md p-4 rounded-xl border border-white/20 text-xs">
+                <div className="flex items-center gap-2 text-emerald-200 font-bold">
+                  <span className="material-symbols-outlined text-base text-[#85f8c4]">how_to_reg</span>
+                  <span>Two-Step Verified Pipeline:</span>
+                </div>
+                <div className="text-[11px] text-white/90 space-y-1">
+                  <div>1. <strong>You Report:</strong> Headcount + GPS / Pointed Map location</div>
+                  <div>2. <strong>Admin Enters:</strong> Verified into active CVRPTW dispatch grid</div>
+                </div>
+              </div>
             </div>
 
-            <form onSubmit={handleRequestAidSubmit} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#131b2e]">Facility / Community Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Shaheed Bhagat Singh Night Shelter"
-                  value={reqShelterName}
-                  onChange={(e) => setReqShelterName(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#f2f3ff] text-xs font-semibold text-[#131b2e] rounded-lg border border-[#bccac0]/30 focus:outline-none focus:ring-1 focus:ring-[#006948]"
-                />
+            {/* Submission Form Card */}
+            <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-[#bccac0]/30 space-y-6">
+              <div className="flex items-center justify-between pb-3 border-b border-[#bccac0]/20">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-2xl text-[#006948]">contactless</span>
+                  <div>
+                    <h3 className="font-headline font-bold text-lg text-[#131b2e]">
+                      Census Intake &amp; Accurate Location Intake
+                    </h3>
+                    <p className="text-xs text-[#3d4a42]">
+                      Specify cluster demographics and exact location so rescue vans can navigate without delay
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 rounded bg-[#e2f7ec] text-[#006948] hidden sm:inline-block">
+                  FSSAI Good Samaritan Protocol
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#131b2e]">Number of Beneficiaries Needed</label>
-                  <input
-                    type="number"
-                    min="10"
-                    max="800"
-                    required
-                    value={reqHeadcount}
-                    onChange={(e) => setReqHeadcount(parseInt(e.target.value, 10))}
-                    className="w-full px-3 py-2 bg-[#f2f3ff] text-xs font-bold text-[#131b2e] font-mono rounded-lg border border-[#bccac0]/30"
+              <form onSubmit={handleRequestAidSubmit} className="space-y-6">
+                {/* 1. Facility Name & Category */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                  <div className="md:col-span-7 space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e] flex items-center justify-between">
+                      <span>Facility / Cluster Name</span>
+                      <span className="text-[#ba1a1a] text-[11px] font-normal">*Required</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Phagwara Sugar Mill Basti / Goraya Railway Platform 2"
+                      value={reqShelterName}
+                      onChange={(e) => setReqShelterName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-sm font-semibold text-[#131b2e] rounded-xl border border-[#bccac0]/30 focus:outline-none focus:ring-2 focus:ring-[#006948]"
+                    />
+                  </div>
+
+                  <div className="md:col-span-5 space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Cluster Category</label>
+                    <select
+                      value={reqCategory}
+                      onChange={(e) => setReqCategory(e.target.value as any)}
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-xs font-bold text-[#131b2e] rounded-xl border border-[#bccac0]/30 focus:outline-none focus:ring-2 focus:ring-[#006948]"
+                    >
+                      <option value="Slum Cluster">Slum Cluster / Basti</option>
+                      <option value="Shelter">Government / NGO Night Shelter</option>
+                      <option value="Railway Camp">Railway / Transit Station Camp</option>
+                      <option value="Brick Kiln">Brick Kiln Migrant Colony</option>
+                      <option value="Hospital Ward">Hospital Attendant Enclosure</option>
+                      <option value="Orphanage">Child Care / Orphanage</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* 2. Headcount Demographics Breakdown */}
+                <div className="bg-[#f2f3ff] p-5 rounded-xl border border-[#bccac0]/25 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#131b2e] uppercase tracking-wide flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[#006948] text-base">groups</span>
+                      <span>Beneficiary Census Headcount Breakdown</span>
+                    </label>
+                    <span className="text-[11px] font-bold text-[#006948] bg-emerald-100 px-2 py-0.5 rounded">
+                      Vulnerable: {Math.round(((reqChildren + reqElderly) / Math.max(1, reqHeadcount)) * 100)}% Priority
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="bg-white p-3 rounded-lg border border-[#bccac0]/30 space-y-1">
+                      <label className="text-[11px] font-bold text-[#131b2e] block">Total People Count</label>
+                      <input
+                        type="number"
+                        min="5"
+                        max="1200"
+                        required
+                        value={reqHeadcount}
+                        onChange={(e) => {
+                          const val = Math.max(1, parseInt(e.target.value, 10) || 0);
+                          setReqHeadcount(val);
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-[#f2f3ff] text-base font-black text-[#006948] font-mono rounded-lg border border-[#bccac0]/30 focus:outline-none focus:ring-1 focus:ring-[#006948]"
+                      />
+                      <span className="text-[10px] text-[#3d4a42]">All hungry souls needing meals</span>
+                    </div>
+
+                    <div className="bg-white p-3 rounded-lg border border-[#bccac0]/30 space-y-1">
+                      <label className="text-[11px] font-bold text-[#131b2e] block">Children (&lt; 12 yrs)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={reqHeadcount}
+                        value={reqChildren}
+                        onChange={(e) => setReqChildren(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-full px-2.5 py-1.5 bg-[#f2f3ff] text-base font-black text-[#904d00] font-mono rounded-lg border border-[#bccac0]/30 focus:outline-none focus:ring-1 focus:ring-[#904d00]"
+                      />
+                      <span className="text-[10px] text-[#3d4a42]">Triggers protein &amp; milk tags</span>
+                    </div>
+
+                    <div className="bg-white p-3 rounded-lg border border-[#bccac0]/30 space-y-1">
+                      <label className="text-[11px] font-bold text-[#131b2e] block">Elderly / Sick (&gt; 60 yrs)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={reqHeadcount}
+                        value={reqElderly}
+                        onChange={(e) => setReqElderly(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-full px-2.5 py-1.5 bg-[#f2f3ff] text-base font-black text-[#006194] font-mono rounded-lg border border-[#bccac0]/30 focus:outline-none focus:ring-1 focus:ring-[#006194]"
+                      />
+                      <span className="text-[10px] text-[#3d4a42]">Soft diet &amp; digestible grains</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Urgency & Food Preparation Preferences */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Urgency Level</label>
+                    <select
+                      value={reqUrgency}
+                      onChange={(e) => setReqUrgency(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-xs font-bold text-[#131b2e] rounded-xl border border-[#bccac0]/30"
+                    >
+                      <option value="Critical Need (< 1 hr)">🚨 Critical Need (&lt; 1 hr)</option>
+                      <option value="High Priority (< 2 hrs)">⚡ High Priority (&lt; 2 hrs)</option>
+                      <option value="Evening Dinner (7-9 PM)">🌙 Evening Dinner (7-9 PM)</option>
+                      <option value="Morning Breakfast (7-9 AM)">☀️ Morning Breakfast (7-9 AM)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Preferred Food Preparation</label>
+                    <input
+                      type="text"
+                      value={reqMealType}
+                      onChange={(e) => setReqMealType(e.target.value)}
+                      placeholder="e.g. Khichdi & Dal or Roti & Sabzi"
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-xs text-[#131b2e] rounded-xl border border-[#bccac0]/30"
+                    />
+                  </div>
+                </div>
+
+                {/* 4. Reporter Identity & Landmarks */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Your Name (Community Reporter)</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Harpreet Kaur / Balwant Singh"
+                      value={reqReporterName}
+                      onChange={(e) => setReqReporterName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-xs font-semibold text-[#131b2e] rounded-xl border border-[#bccac0]/30"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Contact Phone / WhatsApp</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. +91 98721-44512"
+                      value={reqReporterPhone}
+                      onChange={(e) => setReqReporterPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#f2f3ff] text-xs font-semibold text-[#131b2e] font-mono rounded-xl border border-[#bccac0]/30"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-1">
+                    <label className="text-xs font-bold text-[#131b2e]">Landmark Directions &amp; Access Notes</label>
+                    <textarea
+                      rows={2}
+                      value={reqNotes}
+                      onChange={(e) => setReqNotes(e.target.value)}
+                      placeholder="e.g. Behind Mill Gate 4, near municipal tube-well. Van can park near the banyan tree."
+                      className="w-full px-3.5 py-2 bg-[#f2f3ff] text-xs text-[#131b2e] rounded-xl border border-[#bccac0]/30 focus:outline-none focus:ring-1 focus:ring-[#006948]"
+                    />
+                  </div>
+                </div>
+
+                {/* 5. Accurate Location Marking: GPS or Interactive Map Pointing */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-headline font-bold text-sm text-[#131b2e] flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[#006948] text-lg">pin_drop</span>
+                        <span>Accurate Location Pinpoint (GPS or Map Pointing)</span>
+                      </h4>
+                      <p className="text-xs text-[#3d4a42]">
+                        Use <strong>GPS auto-detect</strong> if on-site, or <strong>point and drag on the map</strong> to specify the exact coordinates
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#85f8c4] text-[#002114]">
+                      {reqLocation.method === 'gps' ? '📍 GPS ACTIVE' : '🗺️ MAP POINTED'}
+                    </span>
+                  </div>
+
+                  <LocationSelector
+                    initialLat={reqLocation.lat}
+                    initialLng={reqLocation.lng}
+                    initialAddress={reqLocation.address}
+                    onLocationChange={(loc) => setReqLocation(loc)}
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#131b2e]">Required Urgency Window</label>
-                  <select
-                    value={reqUrgency}
-                    onChange={(e) => setReqUrgency(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#f2f3ff] text-xs font-bold text-[#131b2e] rounded-lg border border-[#bccac0]/30"
-                  >
-                    <option value="Immediate (<30 Mins)">Immediate (&lt;30 Mins)</option>
-                    <option value="Within 45 Mins">Within 45 Mins</option>
-                    <option value="Evening Dinner (7-9 PM)">Evening Dinner (7-9 PM)</option>
-                    <option value="Morning Breakfast">Morning Breakfast (7-9 AM)</option>
-                  </select>
+                {/* 6. Submit Button */}
+                <button
+                  type="submit"
+                  className="w-full py-3.5 bg-[#006948] text-white font-headline font-bold text-sm rounded-xl shadow-md hover:bg-[#00855d] transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                >
+                  <span className="material-symbols-outlined text-xl">send</span>
+                  <span>Transmit Census of People to Admin Desk</span>
+                </button>
+              </form>
+            </div>
+
+            {/* Inbound Community Census Submissions Tracker */}
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#bccac0]/30 space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-[#bccac0]/20 flex-wrap gap-2">
+                <div>
+                  <h3 className="font-headline font-bold text-base text-[#131b2e] flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[#006948] text-xl">history_edu</span>
+                    <span>Community People Census Submissions ({communityReports.length})</span>
+                  </h3>
+                  <p className="text-xs text-[#3d4a42]">
+                    Real-time status of reports sent to the Admin Desk for inclusion in the corridor dispatch grid
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="px-2 py-1 rounded bg-amber-100 text-[#904d00] font-bold">
+                    ⏳ {communityReports.filter((r) => r.status === 'pending').length} Pending Admin Review
+                  </span>
+                  <span className="px-2 py-1 rounded bg-emerald-100 text-[#006948] font-bold">
+                    ✅ {communityReports.filter((r) => r.status === 'verified_entered').length} Active in Grid
+                  </span>
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#131b2e]">Preferred Food Preparation</label>
-                <input
-                  type="text"
-                  value={reqMealType}
-                  onChange={(e) => setReqMealType(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#f2f3ff] text-xs text-[#131b2e] rounded-lg border border-[#bccac0]/30"
-                />
-              </div>
+              {communityReports.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#3d4a42] bg-[#f2f3ff] rounded-xl border border-dashed border-[#bccac0]/40">
+                  <span className="material-symbols-outlined text-3xl text-[#3d4a42]/60 mb-1">note_add</span>
+                  <p className="font-bold text-[#131b2e]">No community census reports logged yet.</p>
+                  <p className="mt-0.5">Use the form above to send an accurate headcount and location to the admin.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {communityReports.map((report) => (
+                    <div
+                      key={report.id}
+                      className="bg-[#faf8ff] p-4 rounded-xl border border-[#bccac0]/30 shadow-xs flex flex-col justify-between space-y-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#eaedff] text-[#006194]">
+                              {report.category}
+                            </span>
+                            <h4 className="font-headline font-bold text-sm text-[#131b2e] mt-1 line-clamp-1">
+                              {report.facilityName}
+                            </h4>
+                          </div>
 
-              {/* Location Marking via GPS or Map Click */}
-              <LocationSelector
-                initialLat={reqLocation.lat}
-                initialLng={reqLocation.lng}
-                initialAddress={reqLocation.address}
-                onLocationChange={(loc) => setReqLocation(loc)}
-              />
+                          {report.status === 'verified_entered' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0 flex items-center gap-1">
+                              <span className="material-symbols-outlined text-xs">check_circle</span>
+                              Entered into Grid
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-[#904d00] text-[10px] font-bold shrink-0 flex items-center gap-1">
+                              <span className="material-symbols-outlined text-xs">hourglass_top</span>
+                              Pending Admin
+                            </span>
+                          )}
+                        </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 bg-[#006948] text-white font-headline font-bold text-sm rounded-xl shadow-md hover:bg-[#00855d] transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-              >
-                <span className="material-symbols-outlined text-xl">send</span>
-                <span>Submit Emergency Meal Request</span>
-              </button>
-            </form>
+                        <div className="text-xs text-[#3d4a42] flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-xs text-[#006948]">pin_drop</span>
+                          <span className="truncate">{report.locationAddress}</span>
+                        </div>
+
+                        {/* Accurate coordinates & method badge */}
+                        <div className="bg-[#f2f3ff] p-2 rounded-lg text-[11px] font-mono flex items-center justify-between border border-[#bccac0]/20">
+                          <span className="text-[#006948] font-bold">
+                            Lat {report.lat.toFixed(4)}, Lon {report.lng.toFixed(4)}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-white text-[#131b2e] border border-[#bccac0]/30">
+                            {report.locationMethod === 'gps' ? '📍 GPS Locked' : '🗺️ Map Pointed'}
+                          </span>
+                        </div>
+
+                        {/* Headcount breakdown */}
+                        <div className="grid grid-cols-3 gap-1.5 text-center pt-1">
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Total</span>
+                            <span className="font-bold text-xs text-[#006948] font-mono">{report.headcount}</span>
+                          </div>
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Children</span>
+                            <span className="font-bold text-xs text-[#904d00] font-mono">{report.children}</span>
+                          </div>
+                          <div className="bg-white p-1.5 rounded border border-[#bccac0]/20">
+                            <span className="text-[9px] text-[#3d4a42] uppercase block font-bold">Elderly</span>
+                            <span className="font-bold text-xs text-[#006194] font-mono">{report.elderly}</span>
+                          </div>
+                        </div>
+
+                        {report.notes && (
+                          <p className="text-[11px] text-[#3d4a42] italic line-clamp-2 bg-white/70 p-1.5 rounded border border-[#bccac0]/20">
+                            "{report.notes}"
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-[#bccac0]/20 flex items-center justify-between text-[10px] text-[#3d4a42]">
+                        <span>Reported by: <strong>{report.reporterName}</strong></span>
+                        <span className="font-mono">{report.submittedAt}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1127,10 +1564,10 @@ export const DonorReceiverPortal: React.FC<DonorReceiverPortalProps> = ({
                 </span>
                 <div>
                   <h4 className="font-headline font-bold text-sm">
-                    Punjab Civic Donor Leaderboard &amp; Tier Rankings
+                    Global Civic Donor Leaderboard &amp; Tier Rankings
                   </h4>
                   <p className="text-xs text-emerald-100">
-                    Your kitchen is currently ranked #4 in the state with 4,850 impact points and 1,480 kg saved!
+                    Your kitchen is currently ranked #4 globally with 4,850 impact points and 1,480 kg saved!
                   </p>
                 </div>
               </div>

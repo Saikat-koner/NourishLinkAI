@@ -9,15 +9,28 @@ export const DonorSurplusPortal: React.FC = () => {
   const [dietary, setDietary] = useState<'veg' | 'jain' | 'halal'>('veg');
   const [dispatchMode, setDispatchMode] = useState<'ngo-fleet' | 'self-deliver'>('ngo-fleet');
 
-  // Vision scanner simulation state
+  // Vision scanner & drag-drop state (#5 Drag-drop)
   const [isScanning, setIsScanning] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [thermalTemp, setThermalTemp] = useState(71.8);
   const [steamVapor, setSteamVapor] = useState(97.4);
   const [freshnessGrade, setFreshnessGrade] = useState(98);
   const [modelConfidence, setModelConfidence] = useState(99.4);
+  const [autosaveTime, setAutosaveTime] = useState('Saved just now ✓');
+  const [copiedToken, setCopiedToken] = useState(false);
 
   // Toast state
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
+
+  // Autosave simulation (#6 Autosave)
+  useEffect(() => {
+    setAutosaveTime('Saving draft...');
+    const timer = setTimeout(() => {
+      setAutosaveTime('Draft saved to cache ✓');
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [selectedFood, portions, cookingTime, dietary, dispatchMode]);
 
   // Live Arrhenius ticking countdown
   const [countdownSeconds, setCountdownSeconds] = useState(3 * 3600 + 28 * 60 + 44);
@@ -152,9 +165,15 @@ export const DonorSurplusPortal: React.FC = () => {
                     1. Rapid Surplus Intake
                   </h2>
                 </div>
-                <span className="text-xs px-2 py-0.5 rounded bg-[#e2e7ff] text-[#3d4a42] font-semibold">
-                  Step 1 of 3
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 font-bold flex items-center gap-1">
+                    <span className="material-symbols-outlined text-xs">save</span>
+                    <span>{autosaveTime}</span>
+                  </span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-[#e2e7ff] text-[#3d4a42] font-semibold">
+                    Step 1 of 3
+                  </span>
+                </div>
               </div>
 
               {/* Food Category Selector */}
@@ -503,6 +522,36 @@ export const DonorSurplusPortal: React.FC = () => {
                   Edge ML v4.1
                 </span>
               </div>
+              {/* Drag & Drop Photo Verification Dropzone (#5 Drag-drop) */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    setUploadedFileName(e.dataTransfer.files[0].name);
+                    showToast('Food Image Uploaded', `Analyzing ${e.dataTransfer.files[0].name} with edge vision...`);
+                    handleRunScan();
+                  }
+                }}
+                className={`mb-3 p-3 rounded-xl border-2 border-dashed transition-all text-center flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                  isDragging
+                    ? 'border-[#006948] bg-[#85f8c4]/20 scale-102'
+                    : 'border-[#bccac0]/40 hover:border-[#006948] bg-[#faf8ff]'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-[#131b2e]">
+                  <span className="material-symbols-outlined text-lg text-[#006948]">upload_file</span>
+                  <span>{uploadedFileName ? `Attached: ${uploadedFileName}` : 'Drag & Drop Food Photo (or Tap to Browse)'}</span>
+                </div>
+                <span className="text-[10px] text-[#6d7a72]">
+                  Supports PNG, JPG, WebP • Auto-analyzed by Edge Vision & Thermal Sensor
+                </span>
+              </div>
 
               {/* Camera Viewport Surface */}
               <div className="relative w-full aspect-video bg-[#131b2e] rounded-xl overflow-hidden shadow-inner flex flex-col justify-between p-3">
@@ -637,13 +686,33 @@ export const DonorSurplusPortal: React.FC = () => {
               {/* Manifest Live Document Card */}
               <div className="bg-[#f2f3ff] p-4 rounded-xl space-y-3 border border-[#bccac0]/20">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-[10px] text-[#3d4a42] uppercase tracking-wider block font-bold">
-                      Cryptographic Handover Token
-                    </span>
-                    <span className="font-mono text-xs font-bold text-[#131b2e]">
-                      NL-JAL-2025-0892-FSSAI
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <div>
+                      <span className="text-[10px] text-[#3d4a42] uppercase tracking-wider block font-bold">
+                        Cryptographic Handover Token
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="font-mono text-xs font-bold text-[#131b2e]">
+                          NL-JAL-2025-0892-FSSAI
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('NL-JAL-2025-0892-FSSAI');
+                            setCopiedToken(true);
+                            showToast('Token Copied', 'Manifest token copied to clipboard ✓');
+                            setTimeout(() => setCopiedToken(false), 2000);
+                          }}
+                          className="p-1 text-[#006948] hover:bg-[#006948]/10 rounded transition-colors cursor-pointer"
+                          title="Copy Token"
+                          aria-label="Copy Handover Token"
+                        >
+                          <span className="material-symbols-outlined text-sm">
+                            {copiedToken ? 'check' : 'content_copy'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                   <div className="w-14 h-14 bg-white rounded-lg p-1 shadow-sm flex items-center justify-center border border-[#bccac0]/30">
                     {/* SVG QR Code */}

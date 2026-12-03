@@ -82,7 +82,7 @@ export const TIER_CONFIG: Record<
     minPoints: 1000,
     minKg: 300,
     perk: 'Thermal Sensor Pairing & Standard Dispatch SLA',
-    description: 'Active civic kitchen guardians with 1,000–2,499 points preventing food spoilage across Punjab corridors.',
+    description: 'Active civic kitchen guardians with 1,000–2,499 points preventing food spoilage across community networks.',
   },
   pioneer: {
     label: 'Pioneer Donor',
@@ -436,16 +436,16 @@ export const CommunityLeaderboard: React.FC<CommunityLeaderboardProps> = ({
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-emerald-200">
               <span className="material-symbols-outlined text-sm text-amber-300">emoji_events</span>
-              <span>Punjab Civic Food Rescue Sovereign Leaderboard</span>
+              <span>Global Civic Food Rescue Sovereign Leaderboard</span>
               <span className="text-white/40">•</span>
-              <span className="text-amber-300">Live Oct 2026</span>
+              <span className="text-amber-300">Live Global Grid</span>
             </div>
 
             <h2 className="font-headline font-black text-2xl sm:text-3xl lg:text-4xl tracking-tight leading-tight">
               Community Donor Champions &amp; Tier Ranks
             </h2>
             <p className="text-sm text-emerald-100/90 leading-relaxed">
-              Every surplus portion logged prevents landfill methane and feeds unhoused families across the GT Road Corridor. Earn Nourish Karma points, climb civic tiers, and unlock 80G tax commendations.
+              Every surplus portion logged prevents landfill methane and feeds unhoused families across metropolitan rescue hubs and emergency shelters worldwide. Earn Nourish Karma points, climb civic tiers, and unlock sustainability commendations.
             </p>
           </div>
 
@@ -592,11 +592,11 @@ export const CommunityLeaderboard: React.FC<CommunityLeaderboardProps> = ({
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-amber-500 text-xl">military_tech</span>
               <h3 className="font-headline font-bold text-base text-[#131b2e]">
-                Punjab Corridor Champions Podium
+                Global Food Rescue Champions Podium
               </h3>
             </div>
             <span className="text-xs text-[#3d4a42] font-medium hidden sm:inline">
-              Leading the state in zero-food-waste logistics
+              Leading communities worldwide in zero-food-waste logistics
             </span>
           </div>
 
